@@ -342,6 +342,8 @@ Developer (BAS) → Git Push → SAP BTP CI/CD (Cloud Foundry Environment):
   → Cloud ALM approval → cTMS to QAS → Cloud ALM approval → cTMS to PROD
 ```
 
+> **Alternative transport for Fiori/CAP MTAR via Content Agent Git integration:** SAP Content Agent now supports reading pre-built MTAR files stored as named build artifacts by a CI/CD pipeline. The pipeline builds the MTAR and retains it as a pipeline artifact; Content Agent then retrieves the MTAR from the build artifact store and creates a cTMS transport request — an alternative to the CI/CD Release stage Cloud Transport Management upload step. This capability is confirmed for GitHub Actions; **Azure DevOps pipeline artifact support needs verification** before adoption. See Section 5.1.3 for the analogous Content Agent Git path for Integration Suite artifacts.
+
 **SAP Fiori for ABAP Platform pipeline (deployment to S/4HANA):**
 
 > **Important constraint – on-premises only.** The SAP Fiori for ABAP Platform CI/CD scenario works exclusively for on-premise ABAP systems. Connectivity is provided by **SAP Cloud Connector** — no inbound firewall port is required. The pipeline does not produce an MTAR; it uploads the UI5 bundle directly to the SAPUI5 ABAP repository on the target system via the OData service `/sap/opu/odata/UI5/ABAP_REPOSITORY_SRV`. There is no CTMS involvement for the DEV deployment: the pipeline deploys straight to S/4HANA DEV and assigns the content to an ABAP CTS transport request. Subsequent promotion to QAS and PROD follows the standard ABAP CTS transport lifecycle, governed by Cloud ALM.
@@ -460,6 +462,41 @@ Content Agent (DEV) → export Cloud Integration package → cTMS [DEV]
 Cloud ALM approval → cTMS import to QAS (Cloud Integration QAS) → regression test
 Cloud ALM approval → cTMS import to PROD (Cloud Integration PROD)
 ```
+
+#### Alternative Transport Path: SAP Content Agent Git Integration
+
+SAP Content Agent service now supports direct Git repository connectivity (GitHub and Azure Repos via PAT). For Cloud Integration artifacts, this creates an alternative deployment and transport path that does not require the SAP BTP CI/CD service.
+
+Two storage patterns are supported:
+
+| Pattern | What is stored in Git |
+| --- | --- |
+| **Source files** | iFlow metadata files in a structured folder hierarchy (`<package>/<artifact-type>/<artifact>/`) |
+| **Transport ZIP** | Pre-packaged transport archive (`.zip`) committed to the Git repository |
+
+**How it works:** Configure a destination in SAP Content Agent pointing to the Azure DevOps repository (URL, branch, PAT). Content Agent scans the repository, identifies modified packages and artifacts, and **synchronizes the changes directly into the Cloud Integration DEV tenant** — without going through the SAP BTP CI/CD service. After synchronization, Content Agent exports the package to cTMS [DEV], using the same export mechanism as the standard approach.
+
+**End-to-End Flow (Content Agent Git path):**
+```
+Git commit (iFlow source files or transport ZIP)
+  → SAP Content Agent: scan repository → identify modified artifacts
+  → Sync changes to Cloud Integration DEV (design-time + activate)
+  → Content Agent: export package → cTMS [DEV]
+Cloud ALM approval → cTMS import to QAS (Cloud Integration QAS) → regression test
+Cloud ALM approval → cTMS import to PROD (Cloud Integration PROD)
+```
+
+**Comparison of approaches:**
+
+| Attribute | SAP BTP CI/CD (Integration Suite Artifacts) | Content Agent Git Integration |
+| --- | --- | --- |
+| Trigger | Git push → CI/CD pipeline (automated) | Manual in Content Agent UI, or API-triggered |
+| DEV deployment | Upload + Deploy stages in the CI/CD pipeline | Content Agent syncs directly from Git to CPI |
+| Automated integration testing | Yes — Integration Test stage | No — testing must happen separately |
+| Setup | CI/CD job configuration, two Process Integration Runtime service keys | Content Agent destination (repo URL + PAT) |
+| Supported Git providers | GitHub, Azure Repos | GitHub and Azure Repos (both confirmed) |
+
+**Recommendation:** Use the **SAP BTP CI/CD approach** when automated integration testing (Integration Test stage) is required — this is the recommended path for this strategy. Use the **Content Agent Git integration** when a lightweight Git-first workflow is preferred and integration testing is handled separately (e.g., via dedicated test tooling or Postman test suites).
 
 ## 5.2 Non-Git Applications
 SAP Build Work Zone does not use Git-based source control. Configuration is managed directly in the Work Zone admin console and transported via CTMS with Cloud ALM governance. Security controls are based on configuration governance, role-based access control, and change approval workflows.
@@ -598,6 +635,15 @@ Git Commit (iFlow metadata) → SAP BTP CI/CD Pipeline (Integration Suite Artifa
   → Content Agent (DEV) → cTMS [DEV]
   → Cloud ALM Approval → cTMS [QAS] → Cloud ALM Approval → cTMS [PROD]
 ```
+
+**SAP Integration Suite — Alternative: Content Agent Git Integration:**
+```
+Git commit (iFlow source files or transport ZIP)
+  → SAP Content Agent (scans Azure DevOps Git, syncs to Cloud Integration DEV)
+  → cTMS [DEV]
+  → Cloud ALM Approval → cTMS [QAS] → Cloud ALM Approval → cTMS [PROD]
+```
+Note: No automated Integration Test stage in this path; integration testing must occur separately.
 
 **SAP Build Work Zone (Non-Git):**
 ```

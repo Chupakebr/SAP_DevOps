@@ -2,6 +2,12 @@
 
 All notable changes to this document are tracked here.
 
+## [4.5] – December 2026
+### Added
+- Section 5.1.3: new subsection "Alternative Transport Path: SAP Content Agent Git Integration" — describes two Git storage patterns (source files and transport ZIP), Content Agent sync flow to Cloud Integration DEV, end-to-end flow diagram, and a comparison table between the SAP BTP CI/CD approach and the Content Agent Git approach; recommends the CI/CD approach when automated integration testing is required; source: SAP Community blog post on transporting CAP and integration artefacts directly from Git
+- Section 5.1.2: informational note on SAP Content Agent MTAR-from-Git integration as an alternative transport path for Fiori/CAP MTARs (confirmed for GitHub Actions; Azure DevOps pipeline artifact support needs verification before adoption)
+- Section 7.3: added alternative Integration Suite transport route via SAP Content Agent Git integration with note that no automated Integration Test stage exists in this path
+
 ## [4.4] – December 2026
 ### Added
 - Scope: added SAP Integration Suite (Cloud Integration) as a fourth in-scope application (Sections 1, 2.1, 5.1 intro)
