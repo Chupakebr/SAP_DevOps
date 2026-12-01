@@ -2,6 +2,15 @@
 
 All notable changes to this document are tracked here.
 
+## [4.6] – December 2026
+### Changed
+- Section 7.2 (Cloud ALM Integration): corrected Approval Workflow description — QAS is a test environment with no prior approval gate; the correct Feature lifecycle is: Deploy to QAS (Cloud ALM triggers, cTMS executes) → Test Validation → Prod Approval → Deploy to PROD (Cloud ALM triggers, cTMS executes)
+- All end-to-end flow diagrams (5.1.1, 5.1.2 ×2, 5.1.3 ×2, 5.2.2) and all Section 7.3 transport routes: replaced "Cloud ALM approval → cTMS import to X" with the correct three-step lifecycle (Deploy to QAS, Test Validation, Prod Approval + Deploy to PROD)
+- Section 5.1.2 (CF Environment Release stage): clarified distinction between "Export from CF space" (content already deployed to CF DEV — TR added to QAS import queue) and "Upload MTAR to cTMS DEV node" (cTMS handles DEV deployment); updated both the pipeline pseudocode and Section 6.2 Release stage table row
+- Section 5.2.2 (Work Zone): corrected transport direction — content is exported/sent to cTMS, not polled or picked up by cTMS; updated aspect table Transport Mechanism and Deployment Path
+- Section 7.4.1 (Deployment Roles): replaced "Approve Transport to QAS" row with "Deploy to QAS (Trigger)" and "Test Validation" rows to reflect the Cloud ALM Feature lifecycle
+- Section 7.4.3 (SoD Summary): updated SoD rules and matrix columns to match corrected lifecycle (Upload, Deploy to QAS, Test Validation, Approve PROD, Deploy to PROD)
+
 ## [4.5] – December 2026
 ### Added
 - Section 5.1.3: new subsection "Alternative Transport Path: SAP Content Agent Git Integration" — describes two Git storage patterns (source files and transport ZIP), Content Agent sync flow to Cloud Integration DEV, end-to-end flow diagram, and a comparison table between the SAP BTP CI/CD approach and the Content Agent Git approach; recommends the CI/CD approach when automated integration testing is required; source: SAP Community blog post on transporting CAP and integration artefacts directly from Git

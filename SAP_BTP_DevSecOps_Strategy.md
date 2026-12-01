@@ -284,7 +284,7 @@ The diagram shows the end-to-end transport: SAP Content Agent in the central (DE
 | Transport Tool | SAP Content Agent UI → exports MDK content from Mobile Services → creates transport request in cTMS |
 | Transport Engine | SAP Cloud Transport Management Service (cTMS) |
 | Governance | SAP Cloud ALM – orchestrates approval and deployment of cTMS transports |
-| Deployment Path | Mobile Services (DEV) → Content Agent → cTMS [DEV] → CALM Approval → cTMS [QAS] → CALM Approval → cTMS [PROD] |
+| Deployment Path | Mobile Services (DEV) → Content Agent: export → cTMS [DEV node] → Cloud ALM: Deploy to QAS → Test Validation → Prod Approval → Deploy to PROD |
 
 #### Prerequisites for MDK Pipeline and Transport
 | Prerequisite | Details |
@@ -306,9 +306,10 @@ Merge to main → Azure DevOps pipeline:
   mdk validate (full validation)
   mdk build --target zip (builds uploadBundle.zip from Git source)
   mdk deploy --target mobile --zip uploadBundle.zip (publishes to Mobile Services DEV)
-Content Agent (DEV) → export MDK content → cTMS [DEV]
-Cloud ALM approval → cTMS import to QAS (Mobile Services QAS) → QA smoke test
-Cloud ALM approval → cTMS import to PROD (Mobile Services PROD)
+Content Agent (DEV) → export MDK content → cTMS [DEV node]
+Cloud ALM: trigger Deploy to QAS → cTMS imports to Mobile Services QAS
+Cloud ALM: Test Validation (QA smoke test)
+Cloud ALM: Prod Approval → trigger Deploy to PROD → cTMS imports to Mobile Services PROD
 ```
 
 ### 5.1.2 SAP Fiori Applications
@@ -337,9 +338,13 @@ Developer (BAS) → Git Push → SAP BTP CI/CD (Cloud Foundry Environment):
   5. Compliance (SonarQube / SonarCloud)
   6. Release:
        (a) Deploy to Cloud Foundry Space (standard or blue-green)
-       (b) Cloud Transport Management — Export from CF space OR Upload MTAR to cTMS [DEV]
+       (b) Cloud Transport Management:
+           – **Export from CF space** (use when (a) is done — content already in CF DEV; TR added to QAS import queue)
+           – **Upload MTAR to cTMS DEV node** (use without (a) — cTMS deploys to DEV first, then continues chain to QAS/PROD)
   Declarative: Post Actions (ANS notification, Cloud ALM status update)
-  → Cloud ALM approval → cTMS to QAS → Cloud ALM approval → cTMS to PROD
+  → Cloud ALM: trigger Deploy to QAS → cTMS → QAS
+  → Cloud ALM: Test Validation
+  → Cloud ALM: Prod Approval → trigger Deploy to PROD → cTMS → PROD
 ```
 
 > **Alternative transport for Fiori/CAP MTAR via Content Agent Git integration:** SAP Content Agent now supports reading pre-built MTAR files stored as named build artifacts by a CI/CD pipeline. The pipeline builds the MTAR and retains it as a pipeline artifact; Content Agent then retrieves the MTAR from the build artifact store and creates a cTMS transport request — an alternative to the CI/CD Release stage Cloud Transport Management upload step. This capability is confirmed for GitHub Actions; **Azure DevOps pipeline artifact support needs verification** before adoption. See Section 5.1.3 for the analogous Content Agent Git path for Integration Suite artifacts.
@@ -388,11 +393,11 @@ After the CI/CD pipeline deploys to S/4HANA DEV and assigns the ABAP CTS transpo
 CI/CD Release stage → SAPUI5 ABAP repository updated on S/4HANA DEV
                      → ABAP CTS transport request assigned
 Basis Admin: releases transport request in STMS (DEV)
-Cloud ALM: QA Lead approves transport → S/4HANA QAS
-Basis Admin: imports transport to S/4HANA QAS via STMS
+Cloud ALM: trigger Deploy to QAS → Basis Admin imports transport to S/4HANA QAS via STMS
 QA smoke test on S/4HANA QAS
-Cloud ALM: Release Manager / CAB approves transport → S/4HANA PROD
-Basis Admin: imports transport to S/4HANA PROD via STMS
+Cloud ALM: Test Validation (QA Lead validates test results)
+Cloud ALM: Prod Approval (Release Manager / CAB approves transport)
+Cloud ALM: trigger Deploy to PROD → Basis Admin imports transport to S/4HANA PROD via STMS
 Cloud ALM: deployment status updated; ANS notification sent
 ```
 
@@ -405,8 +410,9 @@ BAS (Fiori) → Git push to feature branch → PR in Azure DevOps
                → Release (upload to S/4HANA DEV via Cloud Connector OData service)
                → Post Actions (ANS notification, Cloud ALM status update)
            → Basis Admin releases CTS transport in STMS
-           → Cloud ALM approval → STMS import to S/4HANA QAS → QA smoke test
-           → Cloud ALM approval → STMS import to S/4HANA PROD
+           → Cloud ALM: trigger Deploy to QAS → Basis Admin STMS import to S/4HANA QAS
+           → Cloud ALM: Test Validation (QA smoke test)
+           → Cloud ALM: Prod Approval → trigger Deploy to PROD → Basis Admin STMS import to S/4HANA PROD
 ```
 
 ### 5.1.3 SAP Integration Suite (Cloud Integration)
@@ -424,7 +430,7 @@ SAP Cloud Integration iFlows (integration packages containing iFlows, message ma
 | Transport Tool | SAP Content Agent → cTMS (confirmed for Cloud Integration packages: iFlows, message mappings, value mappings, scripts) |
 | Transport Engine | SAP Cloud Transport Management Service (cTMS) |
 | Governance | SAP Cloud ALM — orchestrates approval and deployment of cTMS transports |
-| Deployment Path | Cloud Integration DEV (CI/CD Upload + Deploy) → Content Agent → cTMS [DEV] → Cloud ALM Approval → cTMS [QAS] → Cloud ALM Approval → cTMS [PROD] |
+| Deployment Path | Cloud Integration DEV (CI/CD Upload + Deploy) → Content Agent: export → cTMS [DEV node] → Cloud ALM: Deploy to QAS → Test Validation → Prod Approval → Deploy to PROD |
 
 #### Prerequisites for Integration Suite Pipeline and Transport
 
@@ -458,9 +464,10 @@ Merge to main → SAP BTP CI/CD (Integration Suite Artifacts):
   Deploy (activate iFlow on Cloud Integration DEV tenant)
   Integration Test (send test message → verify iFlow runtime — integration-flow plan)
   Post Actions (ANS notification, Cloud ALM status update)
-Content Agent (DEV) → export Cloud Integration package → cTMS [DEV]
-Cloud ALM approval → cTMS import to QAS (Cloud Integration QAS) → regression test
-Cloud ALM approval → cTMS import to PROD (Cloud Integration PROD)
+Content Agent (DEV) → export Cloud Integration package → cTMS [DEV node]
+Cloud ALM: trigger Deploy to QAS → cTMS imports to Cloud Integration QAS
+Cloud ALM: Test Validation (regression test)
+Cloud ALM: Prod Approval → trigger Deploy to PROD → cTMS imports to Cloud Integration PROD
 ```
 
 #### Alternative Transport Path: SAP Content Agent Git Integration
@@ -481,9 +488,10 @@ Two storage patterns are supported:
 Git commit (iFlow source files or transport ZIP)
   → SAP Content Agent: scan repository → identify modified artifacts
   → Sync changes to Cloud Integration DEV (design-time + activate)
-  → Content Agent: export package → cTMS [DEV]
-Cloud ALM approval → cTMS import to QAS (Cloud Integration QAS) → regression test
-Cloud ALM approval → cTMS import to PROD (Cloud Integration PROD)
+  → Content Agent: export package → cTMS [DEV node]
+Cloud ALM: trigger Deploy to QAS → cTMS imports to Cloud Integration QAS
+Cloud ALM: Test Validation (regression test)
+Cloud ALM: Prod Approval → trigger Deploy to PROD → cTMS imports to Cloud Integration PROD
 ```
 
 **Comparison of approaches:**
@@ -507,11 +515,14 @@ SAP Build Work Zone does not use Git-based source control. Configuration is mana
 | Development | SAP Build Work Zone admin console (site configuration, content federation) |
 | Source Control | Not applicable |
 | CI/CD | Not applicable |
-| Transport Mechanism | CTMS (site content transport) |
-| Deployment Path | Work Zone (DEV) → CTMS → Cloud ALM approval → QAS → PROD |
+| Transport Mechanism | CTMS (site content transport — content exported from Work Zone DEV to cTMS, not polled by cTMS) |
+| Deployment Path | Work Zone (DEV) → export to cTMS [DEV node] → Cloud ALM: Deploy to QAS → Test Validation → Prod Approval → Deploy to PROD |
 
 ```
-Admin (Work Zone, DEV) → Configure site / content → CTMS export → Cloud ALM approval → CTMS transport to QAS → CTMS transport to PROD
+Admin (Work Zone, DEV) → Configure site / content → export to cTMS [DEV node]
+  → Cloud ALM: trigger Deploy to QAS → cTMS → QAS
+  → Cloud ALM: Test Validation
+  → Cloud ALM: Prod Approval → trigger Deploy to PROD → cTMS → PROD
 ```
 
 
@@ -551,7 +562,7 @@ The two in-scope SAP BTP CI/CD scenarios have different stage structures. The st
 | 3. Malware Scan | Optional (recommended) | Scans project files for malware/viruses | No threats detected |
 | 4. Acceptance | Optional | Deploy to CF space; run WebdriverIO e2e tests against the deployed application | All e2e tests pass |
 | 5. Compliance | Optional (recommended) | SAST via SonarQube (on-premise via Cloud Connector) or SonarCloud | No critical/high findings; medium findings reviewed |
-| 6. Release | Optional (required for DEV deployment) | (a) Deploy to Cloud Foundry Space (standard or blue-green); (b) Cloud Transport Management — Export from CF space or Upload MTAR directly to cTMS DEV node; native Cloud ALM integration available | Deployment/upload succeeds |
+| 6. Release | Optional (required for DEV deployment) | (a) Deploy to Cloud Foundry Space (standard or blue-green); (b) Cloud Transport Management — **Export from CF space** (use when (a) deployed to CF DEV: TR added to QAS import queue) OR **Upload MTAR to cTMS DEV node** (use without (a): cTMS deploys to DEV first); native Cloud ALM integration available | Deployment/upload succeeds |
 | 7. Post Actions | Automatic | ANS build notification; Cloud ALM feature/deployment status update | — |
 
 **SAP Fiori for ABAP Platform scenario (Fiori deployed to on-premise S/4HANA):**
@@ -599,7 +610,7 @@ Cloud ALM provides the governance layer on top of CTMS:
 
 - **Features:** Every deployable change is linked to a Cloud ALM feature (story/task). This ensures traceability from business requirement to production deployment.
 - **Deployment Management:** Cloud ALM triggers and monitors CTMS transports. Transport requests in CTMS are linked to Cloud ALM features.
-- **Approval Workflow:** Deployment to QAS requires approval from the QA lead. Deployment to PROD requires approval from the change advisory board (CAB) or designated approver.
+- **Approval Workflow:** The Cloud ALM Feature lifecycle for a deployable change follows: Deploy to QAS (triggered in Cloud ALM, executed by cTMS) → Test Validation (QA validates functionality in QAS) → Prod Approval (Change Approval by Release Manager / CAB) → Deploy to PROD (triggered in Cloud ALM, executed by cTMS). There is no approval gate before QAS; QAS is a test environment that the team deploys to freely. The gated approvals apply to PROD only.
 
 ### Cloud ALM Deployment Logging
 Cloud ALM logs every deployment event:
@@ -614,8 +625,12 @@ Logging Rule – CI/CD Build Failures: If a CI/CD pipeline build fails, the fail
 ## 7.3 Transport Routes
 **SAP Fiori on SAP BTP (Cloud Foundry Environment):**
 ```
-BAS → Git Commit → SAP BTP CI/CD Pipeline (CF Environment) → MTAR → CTMS [DEV]
-  → Cloud ALM Approval → CTMS [QAS] → Cloud ALM Approval → CTMS [PROD]
+BAS → Git Commit → SAP BTP CI/CD (CF Environment):
+  Build → Deploy to CF space (DEV)
+  + Export from CF DEV → cTMS [DEV node]
+  → Cloud ALM: trigger Deploy to QAS → cTMS → QAS
+  → Cloud ALM: Test Validation → Prod Approval
+  → Cloud ALM: trigger Deploy to PROD → cTMS → PROD
 ```
 
 **SAP Fiori on On-Premise S/4HANA (SAP Fiori for ABAP Platform):**
@@ -624,31 +639,38 @@ BAS → Git Commit (with TransportRequest: <ID> in commit body)
   → SAP BTP CI/CD Pipeline (ABAP Platform) → Cloud Connector
   → SAPUI5 ABAP Repository on S/4HANA DEV (CTS transport request assigned)
   → Basis Admin: STMS release
-  → Cloud ALM Approval → Basis Admin: STMS import to S/4HANA QAS
-  → Cloud ALM Approval → Basis Admin: STMS import to S/4HANA PROD
+  → Cloud ALM: trigger Deploy to QAS → Basis Admin: STMS import to S/4HANA QAS
+  → Cloud ALM: Test Validation
+  → Cloud ALM: Prod Approval → Basis Admin: STMS import to S/4HANA PROD
 ```
 
 **SAP Integration Suite (Cloud Integration iFlows):**
 ```
 Git Commit (iFlow metadata) → SAP BTP CI/CD Pipeline (Integration Suite Artifacts)
   → Upload to Cloud Integration DEV design-time → Deploy on DEV → Integration Test
-  → Content Agent (DEV) → cTMS [DEV]
-  → Cloud ALM Approval → cTMS [QAS] → Cloud ALM Approval → cTMS [PROD]
+  → Content Agent (DEV): export → cTMS [DEV node]
+  → Cloud ALM: trigger Deploy to QAS → cTMS → Cloud Integration QAS
+  → Cloud ALM: Test Validation
+  → Cloud ALM: Prod Approval → trigger Deploy to PROD → cTMS → Cloud Integration PROD
 ```
 
 **SAP Integration Suite — Alternative: Content Agent Git Integration:**
 ```
 Git commit (iFlow source files or transport ZIP)
   → SAP Content Agent (scans Azure DevOps Git, syncs to Cloud Integration DEV)
-  → cTMS [DEV]
-  → Cloud ALM Approval → cTMS [QAS] → Cloud ALM Approval → cTMS [PROD]
+  → Content Agent: export → cTMS [DEV node]
+  → Cloud ALM: trigger Deploy to QAS → cTMS → Cloud Integration QAS
+  → Cloud ALM: Test Validation
+  → Cloud ALM: Prod Approval → trigger Deploy to PROD → cTMS → Cloud Integration PROD
 ```
 Note: No automated Integration Test stage in this path; integration testing must occur separately.
 
 **SAP Build Work Zone (Non-Git):**
 ```
-Admin (Work Zone, DEV) → Configure site / content → CTMS export → Cloud ALM Approval
-  → CTMS transport to QAS → Cloud ALM Approval → CTMS transport to PROD
+Admin (Work Zone, DEV) → Configure site / content → export to cTMS [DEV node]
+  → Cloud ALM: trigger Deploy to QAS → cTMS → QAS
+  → Cloud ALM: Test Validation
+  → Cloud ALM: Prod Approval → trigger Deploy to PROD → cTMS → PROD
 ```
 
 
@@ -657,27 +679,28 @@ This section defines who can perform which deployment activities across the land
 ### 7.4.1 BTP Application Deployments (via CTMS + Cloud ALM)
 | Activity | Description | Responsible Role | Tool / Permission |
 | --- | --- | --- | --- |
-| Upload / Create Transport | Place content on the cTMS DEV node: Fiori/CAP MTAR via the SAP BTP CI/CD pipeline; MDK and Work Zone content via SAP Content Agent export. | Developer / CI/CD pipeline (Fiori), or DevOps Engineer (manual) | cTMS: ImportOperator role on DEV node. CI/CD service account with cTMS API access. |
-| Approve Transport to QAS | Review and approve the transport for deployment to the QAS environment in Cloud ALM. | QA Lead / Test Manager | Cloud ALM: Deployment Manager or Change Approver role.Must NOT be the same person who uploaded. |
-| Import to QAS | Execute the transport import into the QAS subaccount. Triggered automatically after Cloud ALM approval, or manually by DevOps. | CTMS (automated)or DevOps Engineer | CTMS: ImportOperator role on QAS node. |
-| Approve Transport to PROD | Review and approve the transport for deployment to production in Cloud ALM. Requires successful QAS testing sign-off. | Release Manager / CAB | Cloud ALM: Deployment Manager or Change Approver role.Must NOT be the developer or QAS approver. |
-| Import to PROD | Execute the transport import into the PROD subaccount. Triggered after Cloud ALM production approval. | CTMS (automated)or Platform Admin | CTMS: ImportOperator role on PROD node. |
+| Upload / Create Transport | Export content to the cTMS DEV node: Fiori/CAP via CI/CD Export from CF space; MDK and Work Zone content via SAP Content Agent export. Content is always sent TO cTMS — cTMS does not poll or pull from source systems. | Developer / CI/CD pipeline (Fiori), or DevOps Engineer (manual) | cTMS: ImportOperator role on DEV node. CI/CD service account with cTMS API access. |
+| Deploy to QAS (Trigger) | Trigger Deploy to QAS in Cloud ALM — no approval required for the test environment. Cloud ALM instructs cTMS to execute the import into QAS. | Developer / DevOps Engineer | Cloud ALM: Deploy trigger. cTMS: ImportOperator role on QAS node. |
+| Test Validation (QAS) | Validate functionality in the QAS environment. Record the test validation result in Cloud ALM as the gate for PROD approval. | QA Lead / Test Manager | Cloud ALM: Test Validation step in Feature lifecycle. Must NOT be the same person who triggered QAS deployment. |
+| Approve Transport to PROD | Review and approve deployment to production in Cloud ALM after successful QAS Test Validation. | Release Manager / CAB | Cloud ALM: Change Approval role. Must NOT be the developer or QAS validator. |
+| Deploy to PROD | Cloud ALM triggers cTMS to execute import into PROD after PROD approval. | CTMS (automated) or Platform Admin | CTMS: ImportOperator role on PROD node. |
 
 ### 7.4.3 Segregation of Duties Summary
 Key SoD Rules:
 
-- A Developer can upload/create transports but cannot approve or import to QAS or PROD.
-- A QA Approver can approve for QAS but cannot approve for PROD (different approver required).
-- A Basis/Platform Admin can import transports but cannot approve them (they execute on behalf of the approver).
-- No single person should hold upload + approve + import rights simultaneously.
+- A Developer can upload/create transports but cannot trigger QAS deployment, validate tests, or approve PROD.
+- A QA Lead can perform Test Validation for QAS results but cannot approve for PROD (different approver required).
+- A Release Manager / CAB can approve for PROD but cannot upload, deploy to QAS, or perform test validation.
+- A Basis/Platform Admin can execute imports but cannot approve or validate them.
+- No single person should hold upload + test-validate + approve rights simultaneously.
 
-| Role | Upload | Approve QAS | Import QAS | Approve PROD | Import PROD |
+| Role | Upload | Deploy to QAS | Test Validation | Approve PROD | Deploy to PROD |
 | --- | --- | --- | --- | --- | --- |
 | Developer | ✓ | ✗ | ✗ | ✗ | ✗ |
-| DevOps Engineer | ✓ | ✗ | ✓ | ✗ | ✓ |
-| QA Lead | ✗ | ✓ | ✗ | ✗ | ✗ |
+| DevOps Engineer | ✓ | ✓ | ✗ | ✗ | ✓ |
+| QA Lead | ✗ | ✗ | ✓ | ✗ | ✗ |
 | Release Manager / CAB | ✗ | ✗ | ✗ | ✓ | ✗ |
-| Basis / Platform Admin | ✗ | ✗ | ✓ | ✗ | ✓ |
+| Basis / Platform Admin | ✗ | ✗ | ✗ | ✗ | ✓ |
 | CI/CD Service Account | ✓ | ✗ | ✗ | ✗ | ✗ |
 
 # 8. Security Strategy
