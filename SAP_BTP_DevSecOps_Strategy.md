@@ -63,6 +63,7 @@
       - [Prerequisites for MDK → cTMS Integration](#prerequisites-for-mdk-ctms-integration)
       - [End-to-End Flow](#end-to-end-flow)
     - [5.1.2 SAP Fiori Applications](#512-sap-fiori-applications)
+    - [5.1.3 SAP Integration Suite (Cloud Integration)](#513-sap-integration-suite-cloud-integration)
   - [5.2 Non-Git Applications](#52-non-git-applications)
     - [5.2.2 SAP Build Work Zone](#522-sap-build-work-zone)
 - [6. CI/CD Pipeline Design](#6-cicd-pipeline-design)
@@ -109,9 +110,10 @@
 This document defines the DevSecOps strategy for managing the full lifecycle of the following SAP Business Technology Platform (BTP) applications for QatarEnergy:
 - **SSAM (Mobile)** – built with SAP Mobile Development Kit (MDK) on SAP Mobile Services
 - **SAP Fiori Applications** – UI5 apps and CAP services deployed to both BTP and S/4HANA
+- **SAP Integration Suite (Cloud Integration)** – integration flows (iFlows) deployed to Cloud Integration
 - **SAP Build Work Zone** – site and content federation management
 
-CI/CD is handled by the **SAP BTP Continuous Integration & Delivery (CI/CD) service**, using its supported pipeline scenarios — **Cloud Foundry Environment** (Fiori/CAP on SAP BTP) and **SAP Fiori for ABAP Platform** (Fiori on on-premise S/4HANA). SSAM (MDK) has no native SAP BTP CI/CD scenario; validation, build, and DEV deployment are automated via **`@sap/mdk-tools`** in an Azure DevOps pipeline, and promotion to QAS/PROD uses SAP Content Agent → cTMS under Cloud ALM governance. Source code is managed in Azure DevOps Git. Deployment is orchestrated through SAP Cloud Transport Management (CTMS) with governance via SAP Cloud ALM. Security is embedded at every stage.
+CI/CD is handled by the **SAP BTP Continuous Integration & Delivery (CI/CD) service**, using its supported pipeline scenarios — **Cloud Foundry Environment** (Fiori/CAP on SAP BTP), **SAP Fiori for ABAP Platform** (Fiori on on-premise S/4HANA), and **SAP Integration Suite Artifacts** (Cloud Integration iFlows). SSAM (MDK) has no native SAP BTP CI/CD scenario; validation, build, and DEV deployment are automated via **`@sap/mdk-tools`** in an Azure DevOps pipeline, and promotion to QAS/PROD uses SAP Content Agent → cTMS under Cloud ALM governance. Source code is managed in Azure DevOps Git. Deployment is orchestrated through SAP Cloud Transport Management (CTMS) with governance via SAP Cloud ALM. Security is embedded at every stage.
 
 The strategy integrates the following SAP and Microsoft platform services into a cohesive DevSecOps toolchain:
 | Service | Role in Toolchain |
@@ -129,7 +131,7 @@ Key Principle: Security is embedded at every stage – from code commit (pre-com
 ## 2.1 In Scope
 | Area | Details |
 | --- | --- |
-| Applications | SSAM (Mobile/MDK), SAP Fiori, SAP Build Work Zone |
+| Applications | SSAM (Mobile/MDK), SAP Fiori, SAP Integration Suite (Cloud Integration), SAP Build Work Zone |
 | Source Control | Azure DevOps Git repositories |
 | CI/CD | SAP Continuous Integration & Delivery service |
 | Transport & Deployment | SAP CTMS, SAP Cloud ALM Features/Deployment Management |
@@ -225,7 +227,7 @@ Azure DevOps branch policies enforce the following on the main branch:
 - **Security Gate:** PRs that fail the SAST scan or introduce critical/high-severity vulnerabilities in dependency scanning are automatically blocked from merging.
 # 5. Application Pipeline Strategy
 ## 5.1 Git-Supported Applications
-These applications are developed in SAP Business Application Studio (BAS) and version-controlled in Azure DevOps Git. **SAP Fiori** applications are built and deployed by the SAP BTP CI/CD service (supported scenarios only). **SSAM (MDK)** has no native SAP BTP CI/CD scenario; `@sap/mdk-tools` enables automated validation, build, and DEV deployment from an Azure DevOps pipeline, and promotion to QAS/PROD uses SAP Content Agent → cTMS under Cloud ALM governance (see 5.1.1). All deployments are orchestrated through CTMS with Cloud ALM approval.
+These applications are developed in SAP Business Application Studio (BAS) and version-controlled in Azure DevOps Git. **SAP Fiori** and **SAP Integration Suite (Cloud Integration)** applications are built and deployed by the SAP BTP CI/CD service (supported scenarios only). **SSAM (MDK)** has no native SAP BTP CI/CD scenario; `@sap/mdk-tools` enables automated validation, build, and DEV deployment from an Azure DevOps pipeline, and promotion to QAS/PROD uses SAP Content Agent → cTMS under Cloud ALM governance (see 5.1.1). All deployments are orchestrated through CTMS with Cloud ALM approval.
 ### 5.1.1 SSAM – Mobile Development (SAP Mobile Services / MDK)
 SSAM mobile applications are built using the SAP Mobile Development Kit (MDK). MDK apps are metadata-driven: the developer creates MDK metadata (rules, actions, pages, services) in BAS, and this metadata is deployed to SAP Mobile Services, which interprets it at runtime on the mobile device. MDK apps do not produce a compiled MTAR via the MBT build tool.
 
@@ -405,6 +407,60 @@ BAS (Fiori) → Git push to feature branch → PR in Azure DevOps
            → Cloud ALM approval → STMS import to S/4HANA PROD
 ```
 
+### 5.1.3 SAP Integration Suite (Cloud Integration)
+SAP Cloud Integration iFlows (integration packages containing iFlows, message mappings, value mappings, Groovy scripts, and XSLT) are managed as Git-backed artifacts and deployed via the **SAP Integration Suite Artifacts** CI/CD scenario — the third supported SAP BTP CI/CD scenario in this strategy. The pipeline uploads iFlow content from the Git repository directly to the Cloud Integration tenant (there is no build step) and deploys it. Transport to QAS and PROD follows the SAP Content Agent → cTMS → Cloud ALM path.
+
+> **No build step.** Unlike the Cloud Foundry Environment scenario, the SAP Integration Suite Artifacts pipeline does not produce an MTAR. The Upload stage transfers iFlow metadata directly from the Git source to the Cloud Integration design-time repository via the Process Integration Runtime REST API (api plan).
+
+| Aspect | Details |
+| --- | --- |
+| Development IDE | SAP Integration Suite Design workspace (Cloud Integration) |
+| Source Control | Azure DevOps Git (iFlow metadata exported from Cloud Integration and committed to Git) |
+| CI/CD Platform | SAP BTP Continuous Integration & Delivery (CI/CD) service |
+| CI/CD Scenario | SAP Integration Suite Artifacts |
+| Build Artifact | No MTAR — iFlow metadata uploaded directly from Git to Cloud Integration via REST API |
+| Transport Tool | SAP Content Agent → cTMS (confirmed for Cloud Integration packages: iFlows, message mappings, value mappings, scripts) |
+| Transport Engine | SAP Cloud Transport Management Service (cTMS) |
+| Governance | SAP Cloud ALM — orchestrates approval and deployment of cTMS transports |
+| Deployment Path | Cloud Integration DEV (CI/CD Upload + Deploy) → Content Agent → cTMS [DEV] → Cloud ALM Approval → cTMS [QAS] → Cloud ALM Approval → cTMS [PROD] |
+
+#### Prerequisites for Integration Suite Pipeline and Transport
+
+| Prerequisite | Details |
+| --- | --- |
+| Cloud Integration capability | Provisioned on the BTP DEV, QAS, and PROD subaccounts. |
+| Process Integration Runtime service instance — **api plan** | Required for Design Time Authentication (Upload + Deploy stages). Service key stored in the SAP BTP CI/CD service credential store — never in Git. |
+| Process Integration Runtime service instance — **integration-flow plan** | Required for Runtime Authentication in the Integration Test stage. Service key stored in the CI/CD service credential store. |
+| iFlow metadata in Git | Integration artifacts exported from Cloud Integration and committed to the Azure DevOps Git repository. |
+| SAP Content Agent service | Subscribed in the DEV subaccount. Discovers Cloud Integration packages and exports them to cTMS. |
+| cTMS transport landscape | Transport nodes (DEV, QAS, PROD) and routes configured in cTMS. |
+| Cloud ALM connection | cTMS connected to Cloud ALM for deployment orchestration and approval workflows. |
+| Administrator role in CI/CD service | Required to create and configure pipeline jobs. |
+
+#### Pipeline Stages (SAP Integration Suite Artifacts Scenario)
+
+| Stage | Mandatory | Activities | Gate criteria |
+| --- | --- | --- | --- |
+| General Parameters | Yes | Configure Flow ID and Design Time Authentication (Process Integration Runtime service key, **api plan**) | — |
+| Upload | Optional | Imports iFlow content from Git source repository to the Cloud Integration design-time repository on DEV. Optional: Package ID if the package does not yet exist on the tenant. | Upload succeeds |
+| Deploy | Optional (recommended) | Triggers deployment of the iFlow on the Cloud Integration DEV tenant. Skipping this stage leaves the previous version running in the runtime. | Deployment succeeds |
+| Integration Test | Optional | Sends a test message to the deployed iFlow to verify runtime behaviour. Requires Runtime Authentication (Process Integration Runtime service key, **integration-flow plan**). Can be skipped for flows using scheduler or polling adapters. | Test message processed without errors |
+| Declarative: Post Actions | Automatic | Build result notification via SAP Alert Notification Service | — |
+
+#### End-to-End Flow
+```
+Integration Developer → Git commit of iFlow metadata → PR in Azure DevOps
+Merge to main → SAP BTP CI/CD (Integration Suite Artifacts):
+  General Parameters (Flow ID, Design Time credentials — api plan)
+  Upload (iFlow from Git → Cloud Integration DEV design-time repository)
+  Deploy (activate iFlow on Cloud Integration DEV tenant)
+  Integration Test (send test message → verify iFlow runtime — integration-flow plan)
+  Post Actions (ANS notification, Cloud ALM status update)
+Content Agent (DEV) → export Cloud Integration package → cTMS [DEV]
+Cloud ALM approval → cTMS import to QAS (Cloud Integration QAS) → regression test
+Cloud ALM approval → cTMS import to PROD (Cloud Integration PROD)
+```
+
 ## 5.2 Non-Git Applications
 SAP Build Work Zone does not use Git-based source control. Configuration is managed directly in the Work Zone admin console and transported via CTMS with Cloud ALM governance. Security controls are based on configuration governance, role-based access control, and change approval workflows.
 
@@ -432,11 +488,11 @@ The service supports a fixed set of pipeline scenarios. Only the scenarios relev
 | --- | --- | --- |
 | Cloud Foundry Environment | Fiori/CAP apps deployed to SAP BTP (Cloud Foundry / HTML5 Repository) | Yes |
 | SAP Fiori for ABAP Platform | Fiori apps deployed to on-premise S/4HANA (BSP repository) | Yes |
-| SAP Integration Suite Artifacts | Cloud Integration / API Management artifacts | No (not in scope) |
+| SAP Integration Suite Artifacts | Cloud Integration iFlows deployed to Cloud Integration DEV tenant | Yes |
 | Kyma Runtime | Apps running on the Kyma runtime | No (not used) |
 | gCTS for ABAP Development | ABAP objects via gCTS | No (not in scope) |
 
-**Note:** There is **no CI/CD scenario for SAP Mobile Development Kit (MDK)**. SSAM is handled via SAP Content Agent → cTMS (see Section 5.1.1), not by the SAP BTP CI/CD service. SAP Build Work Zone is content-based and is likewise transported via CTMS, not built by a pipeline.
+**Note:** There is **no CI/CD scenario for SAP Mobile Development Kit (MDK)**. SSAM is handled via `@sap/mdk-tools` in an Azure DevOps pipeline for DEV, then SAP Content Agent → cTMS for QAS/PROD (see Section 5.1.1). SAP Build Work Zone is content-based and transported via CTMS only. The **SAP Integration Suite Artifacts** scenario is now in scope (see Section 5.1.3).
 
 | Attribute | Details |
 | --- | --- |
@@ -473,6 +529,16 @@ The two in-scope SAP BTP CI/CD scenarios have different stage structures. The st
 | 6. Post Actions | ANS build notification; Cloud ALM feature status update | Cloud ALM status reflects pipeline outcome |
 
 > **Note on SCA / dependency scanning:** The SAP BTP CI/CD service does not include a built-in SCA stage. `npm audit`, Snyk, or Mend must be run as an additional command within the Build stage, or as a separate pre-merge step in Azure DevOps (e.g., via a branch policy validation). See Section 8.4.
+
+**SAP Integration Suite Artifacts scenario (Cloud Integration iFlows):**
+
+| Stage | Mandatory | Activities | Gate criteria |
+| --- | --- | --- | --- |
+| General Parameters | Yes | Configure Flow ID; Design Time Authentication (Process Integration Runtime service key, **api plan**) | — |
+| Upload | Optional | Import iFlow content from Git repository to Cloud Integration DEV design-time repository. Optional Package ID for new packages. | Upload succeeds |
+| Deploy | Optional (recommended) | Activate iFlow on Cloud Integration DEV tenant. Skipping leaves previous version running. | Deployment succeeds |
+| Integration Test | Optional | Send test message to deployed iFlow; verify runtime. Runtime Authentication: Process Integration Runtime service key, **integration-flow plan**. Skip for scheduler or polling adapter flows. | Test message processed without errors |
+| Post Actions | Automatic | ANS build notification; Cloud ALM status update | — |
 
 ## 6.3 Security Scanning in Pipeline
 Security scanning is a mandatory, non-skippable pipeline stage. See Section 8 for the detailed security strategy. In summary:
@@ -523,6 +589,14 @@ BAS → Git Commit (with TransportRequest: <ID> in commit body)
   → Basis Admin: STMS release
   → Cloud ALM Approval → Basis Admin: STMS import to S/4HANA QAS
   → Cloud ALM Approval → Basis Admin: STMS import to S/4HANA PROD
+```
+
+**SAP Integration Suite (Cloud Integration iFlows):**
+```
+Git Commit (iFlow metadata) → SAP BTP CI/CD Pipeline (Integration Suite Artifacts)
+  → Upload to Cloud Integration DEV design-time → Deploy on DEV → Integration Test
+  → Content Agent (DEV) → cTMS [DEV]
+  → Cloud ALM Approval → cTMS [QAS] → Cloud ALM Approval → cTMS [PROD]
 ```
 
 **SAP Build Work Zone (Non-Git):**
@@ -602,8 +676,8 @@ Cloud ALM serves as the central audit log for all deployment activities across t
 ### Logging Matrix
 | Application Type | CI/CD Build Log | Deployment Log | Failure Logging |
 | --- | --- | --- | --- |
-| Git-supported (SSAM, Fiori, Integration with CI/CD) | Azure DevOps Pipeline logs + Cloud ALM | Cloud ALM (via CTMS) | CI/CD failure: Cloud ALM + Azure DevOps. Deployment failure: Cloud ALM. |
-| Integration (without CI/CD) | N/A | Cloud ALM (via CTMS) | Deployment failure: Cloud ALM. Runtime errors: Integration Suite monitoring. |
+| Git-supported with SAP BTP CI/CD (Fiori, Integration Suite) | SAP BTP CI/CD service logs + Cloud ALM | Cloud ALM (via CTMS) | CI/CD failure: Cloud ALM + SAP BTP CI/CD service logs. Deployment failure: Cloud ALM. |
+| Git-supported with Azure DevOps pipeline (SSAM/MDK) | Azure DevOps pipeline logs + Cloud ALM | Cloud ALM (via CTMS) | Pipeline failure: Cloud ALM + Azure DevOps logs. Deployment failure: Cloud ALM. |
 | Non-Git (BPA, Work Zone, Data Cloud) | N/A | Cloud ALM (via CTMS) | Deployment failure: Cloud ALM. Application errors: native app monitoring. |
 
 ## 9.2 CI/CD Build Failure Logging

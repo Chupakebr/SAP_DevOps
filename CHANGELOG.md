@@ -2,7 +2,19 @@
 
 All notable changes to this document are tracked here.
 
-## [4.3] – December 2026
+## [4.4] – December 2026
+### Added
+- Scope: added SAP Integration Suite (Cloud Integration) as a fourth in-scope application (Sections 1, 2.1, 5.1 intro)
+- Section 5.1.3: new chapter — SAP Integration Suite (Cloud Integration) covering aspect table, two credential prerequisites (Process Integration Runtime service key api plan for design-time; integration-flow plan for runtime), full pipeline stages table (General Parameters, Upload, Deploy, Integration Test, Post Actions), and end-to-end flow with Content Agent → cTMS → Cloud ALM governance for QAS/PROD transport; verified against SAP BTP CI/CD official documentation
+- Section 6.1: SAP Integration Suite Artifacts scenario changed from "No (not in scope)" to "Yes"; updated Note to reflect new scope
+- Section 6.2: added SAP Integration Suite Artifacts pipeline stages table (General Parameters, Upload, Deploy, Integration Test, Post Actions)
+- Section 7.3: added Integration Suite transport route
+- Table of Contents: added 5.1.3 entry
+
+### Changed
+- Section 9.1 (Logging Matrix): split the "Git-supported" row into two — one for SAP BTP CI/CD-managed apps (Fiori, Integration Suite) and one for Azure DevOps pipeline-managed apps (SSAM)
+
+
 ### Changed
 - Section 5.1.2 (Cloud Foundry Environment pipeline pseudocode): corrected stage names and sequence to match official SAP BTP CI/CD documentation; added missing **Acceptance** stage (deploy to CF space + WebdriverIO e2e tests); corrected Release stage to show two sub-steps — Deploy to CF Space (standard or blue-green) and Cloud Transport Management (Export from / Upload to); corrected build tool options to MBT/MTA, npm, or Maven
 - Section 6.2 (Cloud Foundry Environment table): renamed "Unit Tests" → "Additional Unit Tests"; added **Acceptance** stage row; updated Release stage description to reflect both CF deployment and Cloud Transport Management sub-steps, including blue-green option; added Mandatory column; numbered stages to 7 (Post Actions)
