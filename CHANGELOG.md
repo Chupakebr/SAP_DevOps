@@ -2,6 +2,32 @@
 
 All notable changes to this document are tracked here.
 
+## [4.3] – December 2026
+### Changed
+- Section 5.1.2 (Cloud Foundry Environment pipeline pseudocode): corrected stage names and sequence to match official SAP BTP CI/CD documentation; added missing **Acceptance** stage (deploy to CF space + WebdriverIO e2e tests); corrected Release stage to show two sub-steps — Deploy to CF Space (standard or blue-green) and Cloud Transport Management (Export from / Upload to); corrected build tool options to MBT/MTA, npm, or Maven
+- Section 6.2 (Cloud Foundry Environment table): renamed "Unit Tests" → "Additional Unit Tests"; added **Acceptance** stage row; updated Release stage description to reflect both CF deployment and Cloud Transport Management sub-steps, including blue-green option; added Mandatory column; numbered stages to 7 (Post Actions)
+
+### Notes
+- Transport request commit message label: SAP documentation shows the label description as `Transport Request:` (with space) but the example uses `TransportRequest:` (no space) — both appear in the official docs. The example format `TransportRequest: <ID>` is retained in this document; verify with the actual SAP BTP CI/CD service UI when configuring.
+
+## [4.2] – December 2026
+### Changed
+- Section 1 (Executive Summary): updated SSAM/MDK description to reflect `@sap/mdk-tools` pipeline automation
+- Section 5.1 intro: updated SSAM description to reflect `@sap/mdk-tools` pipeline automation
+- Section 5.1.1: replaced "Important constraint" blockquote — clarified that no SAP BTP CI/CD scenario exists for MDK but `@sap/mdk-tools` enables automated validation, build, and DEV deployment from Azure DevOps; added reference to [npmjs.com/package/@sap/mdk-tools](https://www.npmjs.com/package/@sap/mdk-tools)
+- Section 5.1.1 (Deployment Package Location): introduced two artifact types — DEV deployment bundle (`uploadBundle.zip` from `mdk build`) and transport package (Content Agent for cTMS); removed claim that DEV deployment is manually driven from BAS
+- Section 5.1.1 (Quality Checks): replaced "BAS-native validation (manual)" row with automated `mdk validate` CI gate; added `mdk build` and `mdk deploy` pipeline steps; added optional SAST/SCA on JavaScript rules
+- Section 5.1.1 (aspect table): corrected CI/CD Platform row ("Not applicable" → `@sap/mdk-tools` in Azure DevOps); updated Build Artifact row to describe both DEV bundle and transport package
+- Section 5.1.1 (Prerequisites): renamed section to "Pipeline and Transport Prerequisites"; added `@sap/mdk-tools`, CF CLI + Space Developer service account; updated Mobile Services row to note `--create` flag for first-run setup
+- Section 5.1.1 (End-to-End Flow): replaced manual BAS/validate/deploy steps with automated Azure DevOps pipeline steps (`mdk validate` → `mdk build` → `mdk deploy`)
+
+## [4.1] – December 2026
+### Changed
+- Section 5.1.2: corrected SAP Fiori for ABAP Platform deployment mechanism from "ADT/RFC destination" to SAPUI5 ABAP repository OData service (`/sap/opu/odata/UI5/ABAP_REPOSITORY_SRV`) over SAP Cloud Connector; verified against SAP official documentation
+- Section 5.1.2: replaced four-line pipeline sketch with full definition — connectivity prerequisites table (Cloud Connector, SAP_UI 7.53+, OData service, S_DEVELOP auth, technical user), official pipeline stage table (Build, Additional Unit Tests, Malware Scan, Compliance, Release, Post Actions), three CTS transport request ID modes (Job Editor, file, Git commit message — commit message recommended for traceability), and complete end-to-end flow including ABAP CTS lifecycle (STMS release + import) under Cloud ALM governance
+- Section 6.2: split single pipeline stages table into two scenario-specific tables (Cloud Foundry Environment and SAP Fiori for ABAP Platform); removed incorrect MTAR/Package/CTMS stages from the ABAP Platform table; added note on SCA gap in the CI/CD service
+- Section 7.3: replaced generic Fiori transport route with two distinct routes — one for SAP BTP (CTMS-based) and one for on-premise S/4HANA (CI/CD → Cloud Connector → S/4HANA DEV → STMS → Cloud ALM → QAS/PROD)
+
 ## [4.0] – November 2026
 ### Changed
 - Scoped the strategy to three applications only: SSAM (Mobile/MDK), SAP Fiori, and SAP Build Work Zone

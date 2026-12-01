@@ -111,7 +111,7 @@ This document defines the DevSecOps strategy for managing the full lifecycle of 
 - **SAP Fiori Applications** – UI5 apps and CAP services deployed to both BTP and S/4HANA
 - **SAP Build Work Zone** – site and content federation management
 
-CI/CD is handled by the **SAP BTP Continuous Integration & Delivery (CI/CD) service**, using its supported pipeline scenarios — **Cloud Foundry Environment** (Fiori/CAP on SAP BTP) and **SAP Fiori for ABAP Platform** (Fiori on on-premise S/4HANA). SSAM (MDK) has no supported CI/CD scenario and is transported via SAP Content Agent → cTMS under Cloud ALM governance. Source code is managed in Azure DevOps Git. Deployment is orchestrated through SAP Cloud Transport Management (CTMS) with governance via SAP Cloud ALM. Security is embedded at every stage.
+CI/CD is handled by the **SAP BTP Continuous Integration & Delivery (CI/CD) service**, using its supported pipeline scenarios — **Cloud Foundry Environment** (Fiori/CAP on SAP BTP) and **SAP Fiori for ABAP Platform** (Fiori on on-premise S/4HANA). SSAM (MDK) has no native SAP BTP CI/CD scenario; validation, build, and DEV deployment are automated via **`@sap/mdk-tools`** in an Azure DevOps pipeline, and promotion to QAS/PROD uses SAP Content Agent → cTMS under Cloud ALM governance. Source code is managed in Azure DevOps Git. Deployment is orchestrated through SAP Cloud Transport Management (CTMS) with governance via SAP Cloud ALM. Security is embedded at every stage.
 
 The strategy integrates the following SAP and Microsoft platform services into a cohesive DevSecOps toolchain:
 | Service | Role in Toolchain |
@@ -225,28 +225,34 @@ Azure DevOps branch policies enforce the following on the main branch:
 - **Security Gate:** PRs that fail the SAST scan or introduce critical/high-severity vulnerabilities in dependency scanning are automatically blocked from merging.
 # 5. Application Pipeline Strategy
 ## 5.1 Git-Supported Applications
-These applications are developed in SAP Business Application Studio (BAS) and version-controlled in Azure DevOps Git. **SAP Fiori** applications are built and deployed by the SAP BTP CI/CD service (supported scenarios only). **SSAM (MDK)** has no supported SAP BTP CI/CD scenario and is transported via SAP Content Agent → cTMS under Cloud ALM governance (see 5.1.1). All deployments are orchestrated through CTMS with Cloud ALM approval.
+These applications are developed in SAP Business Application Studio (BAS) and version-controlled in Azure DevOps Git. **SAP Fiori** applications are built and deployed by the SAP BTP CI/CD service (supported scenarios only). **SSAM (MDK)** has no native SAP BTP CI/CD scenario; `@sap/mdk-tools` enables automated validation, build, and DEV deployment from an Azure DevOps pipeline, and promotion to QAS/PROD uses SAP Content Agent → cTMS under Cloud ALM governance (see 5.1.1). All deployments are orchestrated through CTMS with Cloud ALM approval.
 ### 5.1.1 SSAM – Mobile Development (SAP Mobile Services / MDK)
 SSAM mobile applications are built using the SAP Mobile Development Kit (MDK). MDK apps are metadata-driven: the developer creates MDK metadata (rules, actions, pages, services) in BAS, and this metadata is deployed to SAP Mobile Services, which interprets it at runtime on the mobile device. MDK apps do not produce a compiled MTAR via the MBT build tool.
 
-> **Important constraint – no SAP BTP CI/CD scenario for MDK.** The SAP Continuous Integration and Delivery service supports a fixed set of pipeline scenarios: Cloud Foundry Environment, SAP Fiori for ABAP Platform, SAP Integration Suite Artifacts, Kyma Runtime, and gCTS for ABAP Development. **There is no MDK / SAP Mobile Services scenario.** SSAM MDK content therefore cannot be built, scanned, or deployed by the SAP BTP CI/CD service. Quality is enforced through BAS-native MDK validation, Azure DevOps pull-request review, and SAP Cloud ALM governance over the SAP Content Agent → cTMS transport. If an SSAM solution includes a CAP/Node.js backend service, only that backend is eligible for a SAP BTP CI/CD pipeline (via the Cloud Foundry Environment scenario); the MDK front-end metadata is not.
+> **No native SAP BTP CI/CD scenario for MDK — use `@sap/mdk-tools` in Azure DevOps.** The SAP Continuous Integration and Delivery service supports a fixed set of pipeline scenarios: Cloud Foundry Environment, SAP Fiori for ABAP Platform, SAP Integration Suite Artifacts, Kyma Runtime, and gCTS for ABAP Development. **There is no MDK / SAP Mobile Services scenario.** The SAP BTP CI/CD service therefore cannot run MDK pipelines natively. However, the **[`@sap/mdk-tools`](https://www.npmjs.com/package/@sap/mdk-tools)** npm package provides CLI commands that fully automate MDK quality gates, build, and DEV deployment from an **Azure DevOps pipeline**: `mdk validate` validates MDK metadata against the MDK language schema and exits non-zero on any error (explicitly designed for use as a CI gate or git pre-commit hook); `mdk build --target zip` builds a deployable `uploadBundle.zip` from the Git source; `mdk deploy --target mobile` publishes the bundle to Mobile Services programmatically. The SAP Content Agent → cTMS → Cloud ALM path remains mandatory for promotion to QAS and PROD. If an SSAM solution includes a CAP/Node.js backend service, only that backend uses the SAP BTP CI/CD Cloud Foundry Environment scenario; the MDK metadata pipeline runs in Azure DevOps using `@sap/mdk-tools`.
 
 #### Deployment Package Location
-The SSAM deployment package is an **MDK metadata content package** assembled by **SAP Content Agent** running in the **DEV subaccount**. It is generated from the live MDK content that the developer has deployed to SAP Mobile Services on DEV — not by a CI/CD build.
+Two distinct artifact types exist in the SSAM pipeline:
 
-Package generation flow:
-1. Developer validates and deploys MDK metadata to SAP Mobile Services (DEV subaccount) from BAS.
+- **DEV deployment bundle** – `uploadBundle.zip` built by `mdk build --target zip` from the Git repository and published to SAP Mobile Services DEV by `mdk deploy --target mobile`. This is the runtime artifact consumed by the mobile device.
+- **Transport package** – an **MDK metadata content package** assembled by **SAP Content Agent** running in the DEV subaccount, exported from the live content on Mobile Services DEV, and forwarded to cTMS as a transport request. This is the artifact that travels DEV → QAS → PROD under Cloud ALM governance.
+
+Transport package generation flow:
+1. Azure DevOps pipeline builds and deploys the MDK bundle to SAP Mobile Services (DEV) via `mdk-tools`.
 2. SAP Content Agent UI (in DEV subaccount) discovers the MDK app content from Mobile Services.
 3. Content Agent packages the content as a transport request and forwards it to cTMS (DEV node).
-4. The resulting package in cTMS is the deployable artifact that travels DEV → QAS → PROD.
+4. The resulting package in cTMS is the transportable artifact that travels DEV → QAS → PROD.
 
 #### Quality Checks Before Bundle Creation (Pre-Export Stage)
-Because no SAP BTP CI/CD scenario exists for MDK, the quality activities performed before the Content Agent export are **not** run in the CI/CD service:
+The following quality activities are performed before the Content Agent export. With `@sap/mdk-tools`, the validation, build, and DEV deployment steps are **fully automated in an Azure DevOps pipeline**:
 
 | Check | Where it runs | Gate |
 | --- | --- | --- |
-| MDK metadata validation (schema, rule syntax, references) | BAS MDK editor (built-in validation) | No validation errors |
-| Peer code review of MDK source | Azure DevOps pull request | PR approved, comments resolved |
+| MDK metadata validation (schema, rule syntax, references) | `mdk validate` CLI in Azure DevOps pipeline — exits non-zero on any error; also suitable as a git pre-commit hook | No validation errors — pipeline fails and blocks PR merge |
+| MDK build | `mdk build --target zip` in Azure DevOps pipeline — builds `uploadBundle.zip` from Git source | Build succeeds |
+| MDK DEV deployment | `mdk deploy --target mobile --zip uploadBundle.zip` — uploads and publishes to Mobile Services (DEV) | Deployment succeeds |
+| Peer code review of MDK source | Azure DevOps pull request (`mdk validate` runs as PR build validation) | PR approved, comments resolved, validation gate passes |
+| SAST/SCA on JavaScript rules – only if the solution includes JavaScript rule files | SonarQube / Snyk as an additional Azure DevOps pipeline step (not a native SAP BTP CI/CD stage) | No critical/high findings |
 | Backend service scan (SAST/SCA) – only if the solution has a CAP/Node.js backend | SAP BTP CI/CD service, Cloud Foundry Environment scenario (backend repo only) | No critical/high findings |
 | Functional validation on Mobile Services (DEV) | Manual / BAS preview | MDK app runs correctly on DEV |
 
@@ -271,26 +277,33 @@ The diagram shows the end-to-end transport: SAP Content Agent in the central (DE
 | --- | --- |
 | Development IDE | SAP Business Application Studio (BAS) with MDK extensions |
 | Source Control | Azure DevOps Git (MDK project source files) |
-| CI/CD Platform | Not applicable to MDK content – no SAP BTP CI/CD scenario for MDK. A CAP/Node.js backend, if present, uses the Cloud Foundry Environment scenario. |
-| Build Artifact | MDK metadata content package (assembled by SAP Content Agent – not an MTAR from MBT) |
+| CI/CD Platform | No native SAP BTP CI/CD scenario for MDK. Azure DevOps pipeline using [`@sap/mdk-tools`](https://www.npmjs.com/package/@sap/mdk-tools) provides automated `mdk validate`, `mdk build`, and `mdk deploy` pipeline steps. A CAP/Node.js backend, if present, uses the SAP BTP CI/CD Cloud Foundry Environment scenario. |
+| Build Artifact | DEV deployment: `uploadBundle.zip` built by `mdk build --target zip` from Git source, published by `mdk deploy --target mobile`. Transport package: MDK metadata content package assembled by SAP Content Agent (not an MTAR from MBT). |
 | Transport Tool | SAP Content Agent UI → exports MDK content from Mobile Services → creates transport request in cTMS |
 | Transport Engine | SAP Cloud Transport Management Service (cTMS) |
 | Governance | SAP Cloud ALM – orchestrates approval and deployment of cTMS transports |
 | Deployment Path | Mobile Services (DEV) → Content Agent → cTMS [DEV] → CALM Approval → cTMS [QAS] → CALM Approval → cTMS [PROD] |
 
-#### Prerequisites for MDK → cTMS Integration
+#### Prerequisites for MDK Pipeline and Transport
 | Prerequisite | Details |
 | --- | --- |
+| `@sap/mdk-tools` (Node.js CLI) | npm package installed in the Azure DevOps pipeline agent environment. Node.js ≥ 24.16.0, npm ≥ 11.13.0 required. Provides `mdk validate`, `mdk build`, `mdk deploy`. See: [`npmjs.com/package/@sap/mdk-tools`](https://www.npmjs.com/package/@sap/mdk-tools). |
+| Cloud Foundry CLI + service account | CF CLI installed in the pipeline agent. Pipeline authenticates to BTP Cloud Foundry using a dedicated service account (not personal credentials). Service account holds the **Space Developer** role in the DEV subaccount. Credentials stored in Azure DevOps service connection or SAP BTP Credential Store. |
 | SAP Content Agent service | Subscribed in the DEV subaccount. Provides the Content Agent UI for content discovery and export. |
 | cTMS destination | A destination (e.g., TransportManagementService) configured in the DEV subaccount using cTMS service key credentials. |
-| SAP Mobile Services | MDK app must be deployed to Mobile Services on the DEV subaccount. The Content Agent discovers content from Mobile Applications > Native/MDK. |
+| SAP Mobile Services | MDK application must exist on Mobile Services in the DEV subaccount. Created via `mdk deploy --create` on first pipeline run, or pre-created manually. The Content Agent discovers content from Mobile Applications > Native/MDK. |
 | cTMS transport landscape | Transport nodes (DEV, QAS, PROD) and routes configured in cTMS, mapped to respective BTP subaccounts. |
 | Cloud ALM connection | cTMS connected to Cloud ALM for deployment orchestration and approval workflows. |
 
 #### End-to-End Flow
 ```
-BAS (MDK) → validate in MDK editor → Git push to Azure DevOps (PR review)
-          → deploy MDK metadata to SAP Mobile Services (DEV)
+BAS (MDK) → Git push to feature branch → PR in Azure DevOps
+Azure DevOps pipeline (PR build validation):
+  mdk validate → exits non-zero on errors → blocks PR merge
+Merge to main → Azure DevOps pipeline:
+  mdk validate (full validation)
+  mdk build --target zip (builds uploadBundle.zip from Git source)
+  mdk deploy --target mobile --zip uploadBundle.zip (publishes to Mobile Services DEV)
 Content Agent (DEV) → export MDK content → cTMS [DEV]
 Cloud ALM approval → cTMS import to QAS (Mobile Services QAS) → QA smoke test
 Cloud ALM approval → cTMS import to PROD (Mobile Services PROD)
@@ -302,7 +315,7 @@ Fiori/UI5 applications are the primary workload that the SAP BTP CI/CD service b
 | Deployment Target | SAP BTP CI/CD Scenario | Build / Artifact | Deploy Step |
 | --- | --- | --- | --- |
 | SAP BTP (Cloud Foundry / HTML5 Repository) | **Cloud Foundry Environment** (SAP Fiori / CAP job) | MBT build → MTAR | Deploy to Cloud Foundry, or upload MTAR to cTMS for governed transport |
-| On-premise S/4HANA (ABAP platform / BSP repository) | **SAP Fiori for ABAP Platform** | UI5 build → SAPUI5 ABAP repository (BSP) | Deploy to S/4HANA ABAP platform via ADT/RFC destination; creates an ABAP transport request |
+| On-premise S/4HANA (ABAP platform / BSP repository) | **SAP Fiori for ABAP Platform** | UI5 build → SAPUI5 ABAP repository (BSP) | Deploy to S/4HANA SAPUI5 ABAP repository via OData service over Cloud Connector; ABAP CTS transport request assigned |
 
 | Aspect | Details |
 | --- | --- |
@@ -315,21 +328,81 @@ Fiori/UI5 applications are the primary workload that the SAP BTP CI/CD service b
 **Cloud Foundry Environment pipeline (deployment to SAP BTP):**
 ```
 Developer (BAS) → Git Push → SAP BTP CI/CD (Cloud Foundry Environment):
-  1. Build (npm install, UI5 / MBT build → MTAR)
-  2. Unit tests (QUnit / OPA5)
-  3. Static checks + compliance/malware scan
-  4. Deploy MTAR to Cloud Foundry, or upload to cTMS [DEV]
+  1. Build (MBT/MTA → MTAR [default]; or npm / Maven; optional lint check)
+  2. Additional Unit Tests (QUnit / OPA5)
+  3. Malware Scan
+  4. Acceptance (optional: deploy to CF space → WebdriverIO e2e tests)
+  5. Compliance (SonarQube / SonarCloud)
+  6. Release:
+       (a) Deploy to Cloud Foundry Space (standard or blue-green)
+       (b) Cloud Transport Management — Export from CF space OR Upload MTAR to cTMS [DEV]
+  Declarative: Post Actions (ANS notification, Cloud ALM status update)
   → Cloud ALM approval → cTMS to QAS → Cloud ALM approval → cTMS to PROD
 ```
 
 **SAP Fiori for ABAP Platform pipeline (deployment to S/4HANA):**
+
+> **Important constraint – on-premises only.** The SAP Fiori for ABAP Platform CI/CD scenario works exclusively for on-premise ABAP systems. Connectivity is provided by **SAP Cloud Connector** — no inbound firewall port is required. The pipeline does not produce an MTAR; it uploads the UI5 bundle directly to the SAPUI5 ABAP repository on the target system via the OData service `/sap/opu/odata/UI5/ABAP_REPOSITORY_SRV`. There is no CTMS involvement for the DEV deployment: the pipeline deploys straight to S/4HANA DEV and assigns the content to an ABAP CTS transport request. Subsequent promotion to QAS and PROD follows the standard ABAP CTS transport lifecycle, governed by Cloud ALM.
+
+**Connectivity prerequisites:**
+
+| Prerequisite | Detail |
+| --- | --- |
+| SAP Cloud Connector | Installed on-premise, registered in BTP DEV subaccount. Provides the tunnel from the CI/CD service to the ABAP system. No inbound port needed. |
+| ABAP Platform Endpoint | HTTP URL of the S/4HANA system, routed via Cloud Connector. Configured in the Release stage of the CI/CD job. |
+| SAP_UI component | Version **7.53 or higher** must be installed on the target S/4HANA system. |
+| SAPUI5 ABAP Repository OData service | The service for SAPUI5 ABAP repository data loading must be active on the ABAP system. |
+| Technical user (Basic Auth) | A dedicated non-personal service user with `S_DEVELOP` authorization for the target ABAP package. Credentials stored in the SAP BTP CI/CD service credential store — never in Git. |
+| Administrator role in CI/CD service | The pipeline job creator must hold the Administrator role in the SAP BTP CI/CD service. |
+
+**Pipeline stages (SAP Fiori for ABAP Platform scenario):**
+
+| Stage | Mandatory | Activities | Gate criteria |
+| --- | --- | --- | --- |
+| Build | Yes | `npm install`, UI5 build (`ui5 build --all`), optional lint check (JavaScript/TypeScript syntax) | Build succeeds; no lint errors if lint gate is enabled |
+| Additional Unit Tests | Optional | Karma + `karma-ui5` + `karma-chrome-launcher`; npm test script from `package.json` | All tests pass |
+| Malware Scan | Optional (recommended) | Scans project files for malware and viruses | No threats detected |
+| Compliance | Optional (recommended) | SonarQube (on-premise, via Cloud Connector) or SonarCloud static analysis | No critical/high findings; medium findings generate warnings |
+| Release | Optional (required for DEV deployment) | Connects via Cloud Connector → uploads UI5 bundle to SAPUI5 ABAP repository via OData service → assigns to ABAP package → links to CTS transport request | Upload succeeds; CTS transport request assigned |
+| Declarative: Post Actions | Automatic | Build result notification via SAP Alert Notification Service | — |
+
+**Transport Request ID — three configuration modes:**
+
+The Release stage requires a CTS transport request ID. Three modes are supported; the Git commit message mode is recommended as it creates a direct, queryable link between a Git commit and its ABAP transport request, satisfying the traceability requirement in Section 11.2.
+
+| Mode | Mechanism | Recommended use |
+| --- | --- | --- |
+| Job Editor | Transport request ID entered directly in the CI/CD job configuration UI | Simple; suitable for a single open request per sprint |
+| File in repository | ID stored in `.pipeline/transportRequestID` in the source repository | Allows per-branch transport request control |
+| **Git commit message** (recommended) | ID embedded in the HEAD commit body with the label `TransportRequest: <ID>` — e.g., `TransportRequest: AH7K900034` | Most traceable: links Git commit directly to ABAP CTS request; supports full audit trail |
+
+**Post-deploy ABAP CTS transport lifecycle (DEV → QAS → PROD):**
+
+After the CI/CD pipeline deploys to S/4HANA DEV and assigns the ABAP CTS transport request, the transport must be released and imported through the standard ABAP CTS (STMS), governed by Cloud ALM:
+
 ```
-Developer (BAS) → Git Push → SAP BTP CI/CD (SAP Fiori for ABAP Platform):
-  1. Build (npm install, UI5 build)
-  2. Lint + unit tests (karma)
-  3. Deploy to S/4HANA SAPUI5 ABAP repository (BSP) via ADT/RFC destination
-  4. ABAP transport request created on S/4HANA DEV
-  → Cloud ALM approval → transport import to S/4HANA QAS → PROD
+CI/CD Release stage → SAPUI5 ABAP repository updated on S/4HANA DEV
+                     → ABAP CTS transport request assigned
+Basis Admin: releases transport request in STMS (DEV)
+Cloud ALM: QA Lead approves transport → S/4HANA QAS
+Basis Admin: imports transport to S/4HANA QAS via STMS
+QA smoke test on S/4HANA QAS
+Cloud ALM: Release Manager / CAB approves transport → S/4HANA PROD
+Basis Admin: imports transport to S/4HANA PROD via STMS
+Cloud ALM: deployment status updated; ANS notification sent
+```
+
+**End-to-end flow:**
+```
+BAS (Fiori) → Git push to feature branch → PR in Azure DevOps
+           → PR approved, CI/CD build validation passes → merge to main
+           → SAP BTP CI/CD (SAP Fiori for ABAP Platform):
+               Build → Unit Tests → Malware Scan → Compliance (SonarQube)
+               → Release (upload to S/4HANA DEV via Cloud Connector OData service)
+               → Post Actions (ANS notification, Cloud ALM status update)
+           → Basis Admin releases CTS transport in STMS
+           → Cloud ALM approval → STMS import to S/4HANA QAS → QA smoke test
+           → Cloud ALM approval → STMS import to S/4HANA PROD
 ```
 
 ## 5.2 Non-Git Applications
@@ -374,16 +447,32 @@ The service supports a fixed set of pipeline scenarios. Only the scenarios relev
 | Credentials | Service keys stored in SAP BTP Destination service or SAP Credential Store |
 
 ## 6.2 Build & Quality Gates
-Every SAP BTP CI/CD pipeline (Cloud Foundry Environment and SAP Fiori for ABAP Platform) must include these stages:
-| Stage | Activities | Gate Criteria |
+The two in-scope SAP BTP CI/CD scenarios have different stage structures. The stages below reflect the official pipeline scenario definitions.
+
+**Cloud Foundry Environment scenario (Fiori/CAP deployed to SAP BTP):**
+
+| Stage | Mandatory | Activities | Gate criteria |
+| --- | --- | --- | --- |
+| 1. Build | Yes | MBT/MTA (default) → MTAR, npm, or Maven; optional lint check and Maven static code checks | Build succeeds without errors |
+| 2. Additional Unit Tests | Optional | QUnit / OPA5 / Jest via npm test script | All tests pass |
+| 3. Malware Scan | Optional (recommended) | Scans project files for malware/viruses | No threats detected |
+| 4. Acceptance | Optional | Deploy to CF space; run WebdriverIO e2e tests against the deployed application | All e2e tests pass |
+| 5. Compliance | Optional (recommended) | SAST via SonarQube (on-premise via Cloud Connector) or SonarCloud | No critical/high findings; medium findings reviewed |
+| 6. Release | Optional (required for DEV deployment) | (a) Deploy to Cloud Foundry Space (standard or blue-green); (b) Cloud Transport Management — Export from CF space or Upload MTAR directly to cTMS DEV node; native Cloud ALM integration available | Deployment/upload succeeds |
+| 7. Post Actions | Automatic | ANS build notification; Cloud ALM feature/deployment status update | — |
+
+**SAP Fiori for ABAP Platform scenario (Fiori deployed to on-premise S/4HANA):**
+
+| Stage | Activities | Gate criteria |
 | --- | --- | --- |
-| 1. Source | Git checkout, dependency resolution | Clean checkout, no dependency conflicts |
-| 2. Build | MBT build, compile, bundle | Build succeeds without errors |
-| 3. Test | Unit tests, integration tests | All tests pass, code coverage ≥ threshold (e.g., 70%) |
-| 4. Security Scan | SAST, SCA/dependency scan (see Section 8) | No critical/high findings. Medium findings reviewed. |
-| 5. Package | Generate MTAR archive | Valid MTAR produced |
-| 6. Deploy to DEV | Upload MTAR to CTMS DEV node | CTMS upload succeeds |
-| 7. Notify | Update Cloud ALM feature/deployment status; notify team | Cloud ALM status reflects pipeline outcome |
+| 1. Build | `npm install`, UI5 build (`ui5 build --all`), optional lint check | Build succeeds; lint gate passes if enabled |
+| 2. Additional Unit Tests | Karma + `karma-ui5` npm test script | All tests pass |
+| 3. Malware Scan | Scans project files for malware/viruses | No threats detected |
+| 4. Compliance | SAST via SonarQube / SonarCloud | No critical/high findings; medium findings reviewed |
+| 5. Release | Upload UI5 bundle to SAPUI5 ABAP repository on S/4HANA DEV via OData service (Cloud Connector); assign ABAP CTS transport request | Upload succeeds; CTS transport request assigned |
+| 6. Post Actions | ANS build notification; Cloud ALM feature status update | Cloud ALM status reflects pipeline outcome |
+
+> **Note on SCA / dependency scanning:** The SAP BTP CI/CD service does not include a built-in SCA stage. `npm audit`, Snyk, or Mend must be run as an additional command within the Build stage, or as a separate pre-merge step in Azure DevOps (e.g., via a branch policy validation). See Section 8.4.
 
 ## 6.3 Security Scanning in Pipeline
 Security scanning is a mandatory, non-skippable pipeline stage. See Section 8 for the detailed security strategy. In summary:
@@ -420,11 +509,27 @@ Cloud ALM logs every deployment event:
 
 Logging Rule – CI/CD Build Failures: If a CI/CD pipeline build fails, the failure is logged in Cloud ALM (linked to the feature/deployment). If there is no CI/CD pipeline (non-Git applications), any deployment failures are logged in the application’s native monitoring (e.g., BPA execution logs, Work Zone admin logs) and correlated in Cloud ALM via the CTMS transport status.
 ## 7.3 Transport Routes
-Git-Supported Applications (SSAM, Fiori):
-BAS → Git Commit → SAP BTP CI/CD Pipeline → Artifact → CTMS [DEV] → Cloud ALM Approval → CTMS [QAS] → Cloud ALM Approval → CTMS [PROD]
+**SAP Fiori on SAP BTP (Cloud Foundry Environment):**
+```
+BAS → Git Commit → SAP BTP CI/CD Pipeline (CF Environment) → MTAR → CTMS [DEV]
+  → Cloud ALM Approval → CTMS [QAS] → Cloud ALM Approval → CTMS [PROD]
+```
 
-SAP Build Work Zone (Non-Git):
-Work Zone Admin Console (DEV) → Native Export → CTMS [DEV] → Cloud ALM Approval → CTMS [QAS] → Cloud ALM Approval → CTMS [PROD]
+**SAP Fiori on On-Premise S/4HANA (SAP Fiori for ABAP Platform):**
+```
+BAS → Git Commit (with TransportRequest: <ID> in commit body)
+  → SAP BTP CI/CD Pipeline (ABAP Platform) → Cloud Connector
+  → SAPUI5 ABAP Repository on S/4HANA DEV (CTS transport request assigned)
+  → Basis Admin: STMS release
+  → Cloud ALM Approval → Basis Admin: STMS import to S/4HANA QAS
+  → Cloud ALM Approval → Basis Admin: STMS import to S/4HANA PROD
+```
+
+**SAP Build Work Zone (Non-Git):**
+```
+Admin (Work Zone, DEV) → Configure site / content → CTMS export → Cloud ALM Approval
+  → CTMS transport to QAS → Cloud ALM Approval → CTMS transport to PROD
+```
 
 
 ## 7.4 Deployment Roles & Authorization Matrix
